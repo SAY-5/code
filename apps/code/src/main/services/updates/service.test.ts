@@ -8,6 +8,7 @@ const {
   mockAppMeta,
   mockMainWindow,
   mockLifecycleService,
+  mockUpdatesStore,
   updaterHandlers,
 } = vi.hoisted(() => {
   const updaterHandlers: {
@@ -80,6 +81,13 @@ const {
       shutdownWithoutContainer: vi.fn(() => Promise.resolve()),
       setQuittingForUpdate: vi.fn(),
     },
+    mockUpdatesStore: {
+      _value: null as string | null,
+      get: vi.fn((_key: string) => mockUpdatesStore._value),
+      set: vi.fn((_key: string, value: string) => {
+        mockUpdatesStore._value = value;
+      }),
+    },
   };
 });
 
@@ -96,6 +104,10 @@ vi.mock("../../utils/logger.js", () => ({
 
 vi.mock("../../utils/env.js", () => ({
   isDevBuild: () => !mockAppMeta.isProduction,
+}));
+
+vi.mock("../../utils/store.js", () => ({
+  updatesStore: mockUpdatesStore,
 }));
 
 // Import the service after mocks are set up
@@ -144,6 +156,9 @@ describe("UpdatesService", () => {
 
     // Clear env flag
     delete process.env.ELECTRON_DISABLE_AUTO_UPDATE;
+
+    // Reset persisted updates store
+    mockUpdatesStore._value = null;
 
     service = new UpdatesService();
     injectPorts(service);
@@ -267,6 +282,57 @@ describe("UpdatesService", () => {
 
       // setFeedURL should not be called again
       expect(mockUpdater.setFeedUrl.mock.calls.length).toBe(firstCallCount);
+    });
+  });
+
+  describe("initial check on startup", () => {
+    it("runs initial check on first ever launch (no stored version)", async () => {
+      mockUpdatesStore._value = null;
+      mockAppMeta.version = "1.0.0";
+
+      await initializeService(service);
+
+      expect(mockUpdater.check).toHaveBeenCalled();
+      expect(mockUpdatesStore.set).toHaveBeenCalledWith(
+        "lastLaunchedVersion",
+        "1.0.0",
+      );
+    });
+
+    it("runs initial check when relaunching the same version", async () => {
+      mockUpdatesStore._value = "1.0.0";
+      mockAppMeta.version = "1.0.0";
+
+      await initializeService(service);
+
+      expect(mockUpdater.check).toHaveBeenCalled();
+      // No need to rewrite the same value
+      expect(mockUpdatesStore.set).not.toHaveBeenCalled();
+    });
+
+    it("skips initial check after a version change (post-update restart)", async () => {
+      mockUpdatesStore._value = "1.0.0";
+      mockAppMeta.version = "1.0.1";
+
+      await initializeService(service);
+
+      expect(mockUpdater.check).not.toHaveBeenCalled();
+      expect(mockUpdatesStore.set).toHaveBeenCalledWith(
+        "lastLaunchedVersion",
+        "1.0.1",
+      );
+    });
+
+    it("still schedules the periodic check after skipping the initial one", async () => {
+      mockUpdatesStore._value = "1.0.0";
+      mockAppMeta.version = "1.0.1";
+
+      await initializeService(service);
+      expect(mockUpdater.check).not.toHaveBeenCalled();
+
+      // Advance past the 24h interval
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+      expect(mockUpdater.check).toHaveBeenCalled();
     });
   });
 
