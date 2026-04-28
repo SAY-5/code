@@ -1017,6 +1017,14 @@ export class SessionService {
           currentPromptId: null,
         });
       }
+      // Lifecycle handshake from the agent — flips status to "connected" so
+      // the UI can enable controls. Idempotent: replayed snapshots are no-ops.
+      if (
+        "method" in msg &&
+        isNotification(msg.method, POSTHOG_NOTIFICATIONS.RUN_STARTED)
+      ) {
+        sessionStoreSetters.updateSession(taskRunId, { status: "connected" });
+      }
     }
   }
 
