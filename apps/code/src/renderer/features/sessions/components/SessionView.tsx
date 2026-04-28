@@ -6,6 +6,7 @@ import {
 } from "@features/message-editor/components/PromptInput";
 import { useDraftStore } from "@features/message-editor/stores/draftStore";
 import { CHAT_CONTENT_MAX_WIDTH } from "@features/sessions/constants";
+import { useAgentReady } from "@features/sessions/hooks/useAgentReady";
 import { useSessionForTask } from "@features/sessions/hooks/useSession";
 import {
   useModeConfigOptionForTask,
@@ -126,6 +127,8 @@ export function SessionView({
   const currentModeId = modeOption?.currentValue;
   const handoffInProgress =
     useSessionForTask(taskId)?.handoffInProgress ?? false;
+
+  const isAgentReady = useAgentReady(taskId);
 
   useEffect(() => {
     if (allowBypassPermissions) return;
@@ -599,7 +602,14 @@ export function SessionView({
                           sessionId={sessionId}
                           placeholder="Type a message... @ to mention files, ! for bash mode, / for skills"
                           disabled={!isRunning && !handoffInProgress}
-                          submitDisabledExternal={handoffInProgress}
+                          submitDisabledExternal={
+                            handoffInProgress || !isAgentReady
+                          }
+                          submitTooltipOverride={
+                            !isAgentReady
+                              ? "Waiting for agent to be ready…"
+                              : undefined
+                          }
                           isLoading={!!isPromptPending}
                           isActiveSession={isActiveSession}
                           taskId={taskId}
